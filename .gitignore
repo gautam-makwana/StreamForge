@@ -1,0 +1,30 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Dependency directories
+node_modules/
+
+# Optional npm cache directory
+.npm
+
+# dotenv environment variable files
+.env
+.env.local
+.env.*.local
+
+# Temporary upload staging
+public/temp/*
+!public/temp/.gitkeep
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
