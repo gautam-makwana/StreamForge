@@ -30,6 +30,15 @@ const subscriptionSchema = new Schema(
       default: 0,
       min: 0,
     },
+    provider: {
+      type: String,
+      enum: ["free", "razorpay", "stripe"],
+      default: "free",
+    },
+    externalSubscriptionId: {
+      type: String,
+      trim: true,
+    },
     currentPeriodEnd: {
       type: Date,
     },

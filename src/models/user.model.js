@@ -1,21 +1,13 @@
 import mongoose, { Schema } from "mongoose";
-
-const mediaAssetSchema = new Schema(
-  {
-    url: {
-      type: String,
-      required: true,
-    },
-    publicId: {
-      type: String,
-      required: true,
-    },
-  },
-  { _id: false }
-);
+import { mediaAssetSchema } from "./common/mediaAsset.schema.js";
 
 const creatorTierPlanSchema = new Schema(
   {
+    tierLevel: {
+      type: Number,
+      required: true,
+      min: 1,
+    },
     name: {
       type: String,
       required: true,
