@@ -1,7 +1,17 @@
+import crypto from "node:crypto";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import { errorHandler } from "./middlewares/error.middleware.js";
+
 const app = express();
+
+app.use((req, res, next) => {
+  const requestId = req.headers["x-request-id"] || crypto.randomUUID();
+  req.requestId = requestId;
+  res.setHeader("x-request-id", requestId);
+  next();
+});
 
 app.use(
   cors({
@@ -54,5 +64,7 @@ app.get("/api/v1/videos", (req, res) => {
 
   res.json(sampleVideos);
 });
+
+app.use(errorHandler);
 
 export { app };
