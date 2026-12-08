@@ -18,11 +18,14 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^16.6.1",
     "express": "^4.22.3",
-    "mongoose": "^8.24.12"
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^8.24.12",
+    "mongoose-aggregate-paginate-v2": "^1.1.5"
   },
   "devDependencies": {
     "nodemon": "^3.1.9",
