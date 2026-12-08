@@ -29,41 +29,11 @@ app.get("/", (req, res) => {
   res.send("StreamForge backend is running");
 });
 
-app.get("/api/v1/healthcheck", (req, res) => {
-  res.json({
-    status: "ok",
-    service: "streamforge",
-  });
-});
+//routes import
+import userRouter from './routes/user.routes.js';
 
-// Sample endpoint demonstrating Video 3 (serving JSON to frontend via CORS / proxy)
-app.get("/api/v1/videos", (req, res) => {
-  const sampleVideos = [
-    {
-      id: 1,
-      title: "Building StreamForge Backend Architecture",
-      visibility: "public",
-      requiredTierLevel: 0,
-      views: 1240,
-    },
-    {
-      id: 2,
-      title: "Deep Dive: Mongoose Data Modelling",
-      visibility: "subscribers_only",
-      requiredTierLevel: 0,
-      views: 860,
-    },
-    {
-      id: 3,
-      title: "Creator Membership Tiers & Webhooks",
-      visibility: "tier_locked",
-      requiredTierLevel: 1,
-      views: 430,
-    },
-  ];
-
-  res.json(sampleVideos);
-});
+//routes declaration
+app.use("/api/v1/users", userRouter)
 
 app.use(errorHandler);
 
