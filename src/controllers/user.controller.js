@@ -1,13 +1,16 @@
 import fs from "node:fs";
+import jwt from "jsonwebtoken";
 import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { User } from "../models/user.model.js";
+import { RefreshToken } from "../models/refreshToken.model.js";
 import {
   uploadOnCloudinary,
   deleteFromCloudinary,
 } from "../utils/cloudinary.js";
 import {
+  hashToken,
   issueSessionTokens,
   revokeTokenFamilyByToken,
 } from "../services/token.service.js";
@@ -69,11 +72,11 @@ const registerUser = asyncHandler(async (req, res) => {
       },
       ...(uploadedCoverImage
         ? {
-            coverImage: {
-              url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
-              publicId: uploadedCoverImage.public_id,
-            },
-          }
+          coverImage: {
+            url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
+            publicId: uploadedCoverImage.public_id,
+          },
+        }
         : {}),
       email: normalizedEmail,
       password,
@@ -177,4 +180,61 @@ const logoutUser = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, {}, "User logged out"));
 });
 
-export { registerUser, loginUser, logoutUser };
+const refreshAccessToken = asyncHandler(async (req, res) => {
+  const incomingRefreshToken =
+    req.cookies?.refreshToken || req.body?.refreshToken;
+
+  if (!incomingRefreshToken) {
+    throw new ApiError(401, "Unauthorized request");
+  }
+
+  try {
+    const decodedToken = jwt.verify(
+      incomingRefreshToken,
+      process.env.REFRESH_TOKEN_SECRET
+    );
+
+    const user = await User.findById(decodedToken?._id);
+
+    if (!user) {
+      throw new ApiError(401, "Invalid refresh token");
+    }
+
+    const storedToken = await RefreshToken.findOne({
+      tokenHash: hashToken(incomingRefreshToken),
+    });
+
+    if (
+      !storedToken ||
+      storedToken.isRevoked ||
+      storedToken.expiresAt < new Date()
+    ) {
+      throw new ApiError(401, "Refresh token is expired or used");
+    }
+
+    storedToken.isRevoked = true;
+    await storedToken.save();
+
+    const { accessToken, refreshToken: newRefreshToken } =
+      await issueSessionTokens({
+        user,
+        userAgent: req.get("user-agent"),
+        ipAddress: req.ip,
+      });
+
+    return res
+      .status(200)
+      .cookie("accessToken", accessToken, cookieOptions)
+      .cookie("refreshToken", newRefreshToken, cookieOptions)
+      .json(
+        new ApiResponse(
+          200,
+          { accessToken, refreshToken: newRefreshToken },
+          "Access token refreshed"
+        )
+      );
+  } catch (error) {
+    throw new ApiError(401, error?.message || "Invalid refresh token");
+  }
+});
+export { registerUser, loginUser, logoutUser, refreshAccessToken };
