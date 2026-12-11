@@ -7,6 +7,16 @@ import {
   uploadOnCloudinary,
   deleteFromCloudinary,
 } from "../utils/cloudinary.js";
+import {
+  issueSessionTokens,
+  revokeTokenFamilyByToken,
+} from "../services/token.service.js";
+
+const cookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax",
+};
 
 const removeTempFile = (filePath) => {
   if (filePath && fs.existsSync(filePath)) {
@@ -97,4 +107,74 @@ const registerUser = asyncHandler(async (req, res) => {
   }
 });
 
-export { registerUser };
+const loginUser = asyncHandler(async (req, res) => {
+  const { email, username, password } = req.body || {};
+
+  if (!username?.trim() && !email?.trim()) {
+    throw new ApiError(400, "Username or email is required");
+  }
+
+  if (!password) {
+    throw new ApiError(400, "Password is required");
+  }
+
+  const orConditions = [];
+  if (username?.trim()) {
+    orConditions.push({ username: username.trim().toLowerCase() });
+  }
+  if (email?.trim()) {
+    orConditions.push({ email: email.trim().toLowerCase() });
+  }
+
+  const user = await User.findOne({ $or: orConditions });
+
+  if (!user) {
+    throw new ApiError(404, "User does not exist");
+  }
+
+  const isPasswordValid = await user.isPasswordCorrect(password);
+
+  if (!isPasswordValid) {
+    throw new ApiError(401, "Invalid user credentials");
+  }
+
+  const { accessToken, refreshToken } = await issueSessionTokens({
+    user,
+    userAgent: req.get("user-agent"),
+    ipAddress: req.ip,
+  });
+
+  const loggedInUser = await User.findById(user._id).select("-password");
+
+  return res
+    .status(200)
+    .cookie("accessToken", accessToken, cookieOptions)
+    .cookie("refreshToken", refreshToken, cookieOptions)
+    .json(
+      new ApiResponse(
+        200,
+        {
+          user: loggedInUser,
+          accessToken,
+          refreshToken,
+        },
+        "User logged in successfully"
+      )
+    );
+});
+
+const logoutUser = asyncHandler(async (req, res) => {
+  const rawRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+
+  if (rawRefreshToken) {
+    await revokeTokenFamilyByToken(rawRefreshToken);
+  }
+
+  return res
+    .status(200)
+    .clearCookie("accessToken", cookieOptions)
+    .clearCookie("refreshToken", cookieOptions)
+    .json(new ApiResponse(200, {}, "User logged out"));
+});
+
+export { registerUser, loginUser, logoutUser };
