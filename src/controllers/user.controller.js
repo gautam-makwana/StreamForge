@@ -4,15 +4,17 @@ import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { User } from "../models/user.model.js";
-import { RefreshToken } from "../models/refreshToken.model.js";
 import {
   uploadOnCloudinary,
   deleteFromCloudinary,
 } from "../utils/cloudinary.js";
 import {
-  hashToken,
   issueSessionTokens,
+  rotateSessionTokens,
   revokeTokenFamilyByToken,
+  revokeAllUserSessions,
+  listActiveUserSessions,
+  revokeUserSessionFamily,
 } from "../services/token.service.js";
 
 const cookieOptions = {
@@ -72,11 +74,11 @@ const registerUser = asyncHandler(async (req, res) => {
       },
       ...(uploadedCoverImage
         ? {
-          coverImage: {
-            url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
-            publicId: uploadedCoverImage.public_id,
-          },
-        }
+            coverImage: {
+              url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
+              publicId: uploadedCoverImage.public_id,
+            },
+          }
         : {}),
       email: normalizedEmail,
       password,
@@ -200,27 +202,22 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
       throw new ApiError(401, "Invalid refresh token");
     }
 
-    const storedToken = await RefreshToken.findOne({
-      tokenHash: hashToken(incomingRefreshToken),
+    const result = await rotateSessionTokens({
+      user,
+      rawRefreshToken: incomingRefreshToken,
+      userAgent: req.get("user-agent"),
+      ipAddress: req.ip,
     });
 
-    if (
-      !storedToken ||
-      storedToken.isRevoked ||
-      storedToken.expiresAt < new Date()
-    ) {
-      throw new ApiError(401, "Refresh token is expired or used");
+    if (result.status !== "rotated") {
+      const message =
+        result.status === "reused"
+          ? "Refresh token reuse detected. Session revoked."
+          : "Refresh token is expired or used";
+      throw new ApiError(401, message);
     }
 
-    storedToken.isRevoked = true;
-    await storedToken.save();
-
-    const { accessToken, refreshToken: newRefreshToken } =
-      await issueSessionTokens({
-        user,
-        userAgent: req.get("user-agent"),
-        ipAddress: req.ip,
-      });
+    const { accessToken, refreshToken: newRefreshToken } = result;
 
     return res
       .status(200)
@@ -237,4 +234,55 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
     throw new ApiError(401, error?.message || "Invalid refresh token");
   }
 });
-export { registerUser, loginUser, logoutUser, refreshAccessToken };
+
+/** Logs the user out from all active devices by revoking every token family. */
+const logoutAll = asyncHandler(async (req, res) => {
+  await revokeAllUserSessions(req.user._id);
+
+  return res
+    .status(200)
+    .clearCookie("accessToken", cookieOptions)
+    .clearCookie("refreshToken", cookieOptions)
+    .json(new ApiResponse(200, {}, "Logged out from all devices"));
+});
+
+/** Returns active login sessions (device metadata only) for the signed-in user. */
+const getActiveSessions = asyncHandler(async (req, res) => {
+  const sessions = await listActiveUserSessions(req.user._id);
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, sessions, "Active sessions fetched"));
+});
+
+/** Revokes a specific device session by familyId for the signed-in user. */
+const revokeSession = asyncHandler(async (req, res) => {
+  const { familyId } = req.params;
+
+  if (!familyId?.trim()) {
+    throw new ApiError(400, "Session familyId is required");
+  }
+
+  const revoked = await revokeUserSessionFamily({
+    userId: req.user._id,
+    familyId: familyId.trim(),
+  });
+
+  if (!revoked) {
+    throw new ApiError(404, "Active session not found");
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, {}, "Session revoked successfully"));
+});
+
+export {
+  registerUser,
+  loginUser,
+  logoutUser,
+  refreshAccessToken,
+  logoutAll,
+  getActiveSessions,
+  revokeSession,
+};

@@ -1,9 +1,12 @@
 import { Router } from "express";
 import {
+  getActiveSessions,
   loginUser,
+  logoutAll,
   logoutUser,
   refreshAccessToken,
   registerUser,
+  revokeSession,
 } from "../controllers/user.controller.js";
 import { upload } from "../middlewares/multer.middleware.js";
 import { verifyJWT } from "../middlewares/auth.middleware.js";
@@ -28,6 +31,9 @@ router.route("/login").post(loginUser);
 
 //secured Routes
 router.route("/logout").post(verifyJWT, logoutUser);
+router.route("/logout-all").post(verifyJWT, logoutAll);
+router.route("/sessions").get(verifyJWT, getActiveSessions);
+router.route("/sessions/:familyId").delete(verifyJWT, revokeSession);
 
 router.route("/refresh-token").post(refreshAccessToken);
 export default router;
