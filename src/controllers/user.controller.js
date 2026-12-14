@@ -74,11 +74,11 @@ const registerUser = asyncHandler(async (req, res) => {
       },
       ...(uploadedCoverImage
         ? {
-          coverImage: {
-            url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
-            publicId: uploadedCoverImage.public_id,
-          },
-        }
+            coverImage: {
+              url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
+              publicId: uploadedCoverImage.public_id,
+            },
+          }
         : {}),
       email: normalizedEmail,
       password,
@@ -277,104 +277,149 @@ const revokeSession = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, {}, "Session revoked successfully"));
 });
 
+/** Changes the authenticated user's password and revokes active sessions. */
 const changeCurrentPassword = asyncHandler(async (req, res) => {
-  const { oldPassword, newPassword } = req.body
+  const { oldPassword, newPassword } = req.body || {};
 
-  const user = await User.findById(req.user?._id)
-  const isPasswordCorrect = await user.isPasswordCorrect(oldPassword)
+  if (!oldPassword || !newPassword) {
+    throw new ApiError(400, "Old password and new password are required");
+  }
+
+  const user = await User.findById(req.user?._id);
+  const isPasswordCorrect = await user.isPasswordCorrect(oldPassword);
 
   if (!isPasswordCorrect) {
-    throw new ApiError(400, "Invalid Password")
+    throw new ApiError(400, "Invalid old password");
   }
 
   user.password = newPassword;
-  await user.save({ validateBeforeSave: false })
+  await user.save({ validateBeforeSave: false });
+  await revokeAllUserSessions(user._id);
 
   return res
     .status(200)
-    .json(new ApiResponse(200, {}, "Password changed successfully"))
-})
+    .clearCookie("accessToken", cookieOptions)
+    .clearCookie("refreshToken", cookieOptions)
+    .json(new ApiResponse(200, {}, "Password changed successfully"));
+});
 
+/** Returns the currently authenticated user's profile. */
 const getCurrentUser = asyncHandler(async (req, res) => {
   return res
     .status(200)
-    .json(200, req.user, "Current User fetched Successfully")
-})
+    .json(new ApiResponse(200, req.user, "Current user fetched successfully"));
+});
 
+/** Updates the authenticated user's fullName and email. */
 const updateAccountDetails = asyncHandler(async (req, res) => {
-  const { fullName, email } = req.body
+  const { fullName, email } = req.body || {};
 
-  if (!fullName || !email) {
-    throw new ApiError(400, "All fields are required")
+  if (!fullName?.trim() || !email?.trim()) {
+    throw new ApiError(400, "Full name and email are required");
+  }
 
-    const user = User.findByIdAndUpdate(
-      req.user?._id,
-      {
-        $set: {
-          fullName,
-          email
-        }
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const existingWithEmail = await User.findOne({
+    email: normalizedEmail,
+    _id: { $ne: req.user?._id },
+  });
+
+  if (existingWithEmail) {
+    throw new ApiError(409, "Email is already in use");
+  }
+
+  const user = await User.findByIdAndUpdate(
+    req.user?._id,
+    {
+      $set: {
+        fullName: fullName.trim(),
+        email: normalizedEmail,
       },
-      { new: true }
-    ).select("-password")
-
-    return res
-      .status(200)
-      .json(new ApiResponse(200, user, "Account details updated successfully"))
-  }
-})
-
-const updateUserAvatar = asyncHandler(async (req, res) => {
-  const avatarLocalPath = req.file?.path
-
-  if (!avatarLocalPath) {
-    throw new ApiError(400, "Avatar file is missing")
-  }
-
-  const avatar = await uploadOnCloudinary(avatarLocalPath)
-
-  if (!avatar.url) {
-    throw new ApiError(200, "Error while uploading the avatar")
-  }
-
-  const user = await User.findByIdAndUpdate(req.user?._id, {
-    $set: {
-      avatar: avatar.url
-    }
-  }).select("-password")
-
-  return res
-    .status(200)
-    .json(
-      new ApiResponse(200, user, "Avatar updated Successfully")
-    )
-})
-
-const updateUserCoverImage = asyncHandler(async (req, res) => {
-  const coverImageLocalPath = req.file?.path
-
-  if (!coverImageLocalPath) {
-    throw new ApiError(400, "Cover Image file is missing")
-  }
-
-  const coverImage = await uploadOnCloudinary(coverImageLocalPath)
-
-  if (!coverImage.url) {
-    throw new ApiError(200, "Error while uploading the Cover Image")
-  }
-
-  const user = await User.findByIdAndUpdate(req.user?._id, {
-    $set: {
-      coverImage: coverImage.url
     },
-  }, { new: true }).select("-password")
+    { new: true }
+  ).select("-password");
 
   return res
     .status(200)
-    .json(
-      new ApiResponse(200, user, "Cover Image Updated Successfully")
-    )
-})
+    .json(new ApiResponse(200, user, "Account details updated successfully"));
+});
+
+/** Uploads a new media asset, updates the user field, and deletes the old asset. */
+const replaceUserMedia = async ({
+  userId,
+  fieldName,
+  localFilePath,
+  missingMessage,
+  failMessage,
+}) => {
+  if (!localFilePath) {
+    throw new ApiError(400, missingMessage);
+  }
+
+  const existingUser = await User.findById(userId).select(fieldName);
+  const oldPublicId = existingUser?.[fieldName]?.publicId;
+
+  const uploaded = await uploadOnCloudinary(localFilePath);
+  if (!uploaded?.public_id) {
+    removeTempFile(localFilePath);
+    throw new ApiError(500, failMessage);
+  }
+
+  const updatedUser = await User.findByIdAndUpdate(
+    userId,
+    {
+      $set: {
+        [fieldName]: {
+          url: uploaded.secure_url || uploaded.url,
+          publicId: uploaded.public_id,
+        },
+      },
+    },
+    { new: true }
+  ).select("-password");
+
+  if (!updatedUser) {
+    await deleteFromCloudinary(uploaded.public_id, "image");
+    throw new ApiError(500, "Failed to update user media");
+  }
+
+  if (oldPublicId && oldPublicId !== uploaded.public_id) {
+    await deleteFromCloudinary(oldPublicId, "image");
+  }
+
+  return updatedUser;
+};
+
+/** Replaces the authenticated user's avatar image. */
+const updateUserAvatar = asyncHandler(async (req, res) => {
+  const user = await replaceUserMedia({
+    userId: req.user?._id,
+    fieldName: "avatar",
+    localFilePath: req.file?.path,
+    missingMessage: "Avatar file is missing",
+    failMessage: "Error while uploading the avatar",
+  });
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, user, "Avatar updated successfully"));
+});
+
+/** Replaces the authenticated user's cover image. */
+const updateUserCoverImage = asyncHandler(async (req, res) => {
+  const user = await replaceUserMedia({
+    userId: req.user?._id,
+    fieldName: "coverImage",
+    localFilePath: req.file?.path,
+    missingMessage: "Cover image file is missing",
+    failMessage: "Error while uploading the cover image",
+  });
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, user, "Cover image updated successfully"));
+});
 export {
   registerUser,
   loginUser,
@@ -387,5 +432,5 @@ export {
   getCurrentUser,
   updateAccountDetails,
   updateUserAvatar,
-  updateUserCoverImage
+  updateUserCoverImage,
 };
