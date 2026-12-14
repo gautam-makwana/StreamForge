@@ -10,10 +10,12 @@ import {
 } from "../controllers/user.controller.js";
 import { upload } from "../middlewares/multer.middleware.js";
 import { verifyJWT } from "../middlewares/auth.middleware.js";
+import { authRateLimiter } from "../middlewares/rateLimit.middleware.js";
 
 const router = Router();
 
 router.route("/register").post(
+  authRateLimiter,
   upload.fields([
     {
       name: "avatar",
@@ -27,7 +29,7 @@ router.route("/register").post(
   registerUser
 );
 
-router.route("/login").post(loginUser);
+router.route("/login").post(authRateLimiter, loginUser);
 
 //secured Routes
 router.route("/logout").post(verifyJWT, logoutUser);
@@ -35,5 +37,5 @@ router.route("/logout-all").post(verifyJWT, logoutAll);
 router.route("/sessions").get(verifyJWT, getActiveSessions);
 router.route("/sessions/:familyId").delete(verifyJWT, revokeSession);
 
-router.route("/refresh-token").post(refreshAccessToken);
+router.route("/refresh-token").post(authRateLimiter, refreshAccessToken);
 export default router;
