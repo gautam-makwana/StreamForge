@@ -436,88 +436,133 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
     {
       $match: {
         username: username.trim().toLowerCase(),
+      },
     },
-    },
-  {
-    $lookup: {
-      from: "subscriptions",
+    {
+      $lookup: {
+        from: "subscriptions",
         let: { channelId: "$_id" },
-    pipeline: [
-      {
-        $match: {
-          $expr: {
-            $and: [
-              { $eq: ["$channel", "$$channelId"] },
-              { $eq: ["$status", "active"] },
-            ],
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$channel", "$$channelId"] },
+                  { $eq: ["$status", "active"] },
+                ],
+              },
+            },
           },
-        },
+        ],
+        as: "subscribers",
       },
-    ],
-    as: "subscribers",
-  },
     },
-{
-  $lookup: {
-    from: "subscriptions",
-          let: { subscriberId: "$_id" },
-    pipeline: [
-      {
-        $match: {
-          $expr: {
-            $and: [
-              { $eq: ["$subscriber", "$$subscriberId"] },
-              { $eq: ["$status", "active"] },
-            ],
+    {
+      $lookup: {
+        from: "subscriptions",
+        let: { subscriberId: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$subscriber", "$$subscriberId"] },
+                  { $eq: ["$status", "active"] },
+                ],
+              },
+            },
           },
-        },
+        ],
+        as: "subscribedTo",
       },
-    ],
-      as: "subscribedTo",
-},
     },
-{
-  $addFields: {
-    subscribersCount: {
-      $size: "$subscribers",
+    {
+      $addFields: {
+        subscribersCount: {
+          $size: "$subscribers",
         },
-    subscribedToCount: {
-      $size: "$subscribedTo",
+        subscribedToCount: {
+          $size: "$subscribedTo",
         },
-    isSubscribed: {
-      $condition: {
-        if: { $in: [req.user?._id, "$subscribers.subscriber"] },
-        then: true,
+        isSubscribed: {
+          $condition: {
+            if: { $in: [req.user?._id, "$subscribers.subscriber"] },
+            then: true,
             else: false,
           },
         },
       },
     },
-{
-  $project: {
-    fullName: 1,
-      username: 1,
+    {
+      $project: {
+        fullName: 1,
+        username: 1,
         subscribersCount: 1,
-          subscribedToCount: 1,
-            isSubscribed: 1,
-              avatar: 1,
-                coverImage: 1,
-creatorTierPlans: 1,
+        subscribedToCount: 1,
+        isSubscribed: 1,
+        avatar: 1,
+        coverImage: 1,
+        creatorTierPlans: 1,
       },
     },
   ]);
 
-if (!channel?.length) {
-  throw new ApiError(404, "Channel does not exist");
-}
+  if (!channel?.length) {
+    throw new ApiError(404, "Channel does not exist");
+  }
 
-return res
-  .status(200)
-  .json(
-    new ApiResponse(200, channel[0], "User channel fetched successfully")
-  );
+  return res
+    .status(200)
+    .json(
+      new ApiResponse(200, channel[0], "User channel fetched successfully")
+    );
 });
 
+const getWatchHistory = asyncHandler(async (req, res) => {
+  const user = await User.aggregate([
+    {
+      $match: {
+        _id: new mongoose.Types.ObjectId(req.user._id)
+      }
+    },
+    {
+      $lookup: {
+        from: "videos",
+        localField: "watchHistory",
+        foreignField: "_id",
+        as: "watchHistory",
+        pipeline: [{
+          $lookup: {
+            from: "users",
+            localField: "owner",
+            foreignField: "_id",
+            as: "owner",
+            pipeline: [{
+              $project: {
+                fullName: 1,
+                username: 1,
+                avatar: 1
+              }
+            }]
+          }
+        }, {
+          $addFields: {
+            owner: {
+              $first: "$owner"
+            }
+          }
+        }]
+      }
+    }
+  ])
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200,
+      user[0].watchHistory,
+      "Watch history fetched successfully"
+    ))
+})
 
 export {
   registerUser,
@@ -533,4 +578,5 @@ export {
   updateUserAvatar,
   updateUserCoverImage,
   getUserChannelProfile,
+  getWatchHistory,
 };
