@@ -16,6 +16,7 @@ import {
   listActiveUserSessions,
   revokeUserSessionFamily,
 } from "../services/token.service.js";
+import { channel } from "node:process";
 
 const cookieOptions = {
   httpOnly: true,
@@ -74,11 +75,11 @@ const registerUser = asyncHandler(async (req, res) => {
       },
       ...(uploadedCoverImage
         ? {
-            coverImage: {
-              url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
-              publicId: uploadedCoverImage.public_id,
-            },
-          }
+          coverImage: {
+            url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
+            publicId: uploadedCoverImage.public_id,
+          },
+        }
         : {}),
       email: normalizedEmail,
       password,
@@ -420,6 +421,104 @@ const updateUserCoverImage = asyncHandler(async (req, res) => {
     .status(200)
     .json(new ApiResponse(200, user, "Cover image updated successfully"));
 });
+
+
+/** Fetches a creator/user channel profile with active subscriber counts and tier plans. */
+//AGGREGATION PIPELINES
+
+const getUserChannelProfile = asyncHandler(async (req, res) => {
+  const { username } = req.params;
+  if (!username?.trim()) {
+    throw new ApiError(400, "Username is missing");
+  }
+
+  const channel = await User.aggregate([
+    {
+      $match: {
+        username: username.trim().toLowerCase(),
+    },
+    },
+  {
+    $lookup: {
+      from: "subscriptions",
+        let: { channelId: "$_id" },
+    pipeline: [
+      {
+        $match: {
+          $expr: {
+            $and: [
+              { $eq: ["$channel", "$$channelId"] },
+              { $eq: ["$status", "active"] },
+            ],
+          },
+        },
+      },
+    ],
+    as: "subscribers",
+  },
+    },
+{
+  $lookup: {
+    from: "subscriptions",
+          let: { subscriberId: "$_id" },
+    pipeline: [
+      {
+        $match: {
+          $expr: {
+            $and: [
+              { $eq: ["$subscriber", "$$subscriberId"] },
+              { $eq: ["$status", "active"] },
+            ],
+          },
+        },
+      },
+    ],
+      as: "subscribedTo",
+},
+    },
+{
+  $addFields: {
+    subscribersCount: {
+      $size: "$subscribers",
+        },
+    subscribedToCount: {
+      $size: "$subscribedTo",
+        },
+    isSubscribed: {
+      $condition: {
+        if: { $in: [req.user?._id, "$subscribers.subscriber"] },
+        then: true,
+            else: false,
+          },
+        },
+      },
+    },
+{
+  $project: {
+    fullName: 1,
+      username: 1,
+        subscribersCount: 1,
+          subscribedToCount: 1,
+            isSubscribed: 1,
+              avatar: 1,
+                coverImage: 1,
+creatorTierPlans: 1,
+      },
+    },
+  ]);
+
+if (!channel?.length) {
+  throw new ApiError(404, "Channel does not exist");
+}
+
+return res
+  .status(200)
+  .json(
+    new ApiResponse(200, channel[0], "User channel fetched successfully")
+  );
+});
+
+
 export {
   registerUser,
   loginUser,
@@ -433,4 +532,5 @@ export {
   updateAccountDetails,
   updateUserAvatar,
   updateUserCoverImage,
+  getUserChannelProfile,
 };

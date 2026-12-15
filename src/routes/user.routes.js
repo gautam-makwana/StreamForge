@@ -3,6 +3,8 @@ import {
   changeCurrentPassword,
   getActiveSessions,
   getCurrentUser,
+  // getUserChannelProfile,
+  // getWatchHistory,
   loginUser,
   logoutAll,
   logoutUser,
@@ -51,5 +53,7 @@ router
   .route("/cover-image")
   .patch(verifyJWT, upload.single("coverImage"), updateUserCoverImage);
 
+// router.route("/c/:username").get(verifyJWT, getUserChannelProfile);
+// router.route("/history").get(verifyJWT, getWatchHistory);
 router.route("/refresh-token").post(authRateLimiter, refreshAccessToken);
 export default router;
