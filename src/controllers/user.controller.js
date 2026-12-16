@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { User } from "../models/user.model.js";
+import { WatchProgress } from "../models/watchProgress.model.js";
 import {
   uploadOnCloudinary,
   deleteFromCloudinary,
@@ -16,7 +18,6 @@ import {
   listActiveUserSessions,
   revokeUserSessionFamily,
 } from "../services/token.service.js";
-import { channel } from "node:process";
 
 const cookieOptions = {
   httpOnly: true,
@@ -75,11 +76,11 @@ const registerUser = asyncHandler(async (req, res) => {
       },
       ...(uploadedCoverImage
         ? {
-          coverImage: {
-            url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
-            publicId: uploadedCoverImage.public_id,
-          },
-        }
+            coverImage: {
+              url: uploadedCoverImage.secure_url || uploadedCoverImage.url,
+              publicId: uploadedCoverImage.public_id,
+            },
+          }
         : {}),
       email: normalizedEmail,
       password,
@@ -422,7 +423,6 @@ const updateUserCoverImage = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, user, "Cover image updated successfully"));
 });
 
-
 /** Fetches a creator/user channel profile with active subscriber counts and tier plans. */
 //AGGREGATION PIPELINES
 
@@ -485,7 +485,7 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
           $size: "$subscribedTo",
         },
         isSubscribed: {
-          $condition: {
+          $cond: {
             if: { $in: [req.user?._id, "$subscribers.subscriber"] },
             then: true,
             else: false,
@@ -522,8 +522,8 @@ const getWatchHistory = asyncHandler(async (req, res) => {
   const user = await User.aggregate([
     {
       $match: {
-        _id: new mongoose.Types.ObjectId(req.user._id)
-      }
+        _id: new mongoose.Types.ObjectId(req.user._id),
+      },
     },
     {
       $lookup: {
@@ -531,38 +531,46 @@ const getWatchHistory = asyncHandler(async (req, res) => {
         localField: "watchHistory",
         foreignField: "_id",
         as: "watchHistory",
-        pipeline: [{
-          $lookup: {
-            from: "users",
-            localField: "owner",
-            foreignField: "_id",
-            as: "owner",
-            pipeline: [{
-              $project: {
-                fullName: 1,
-                username: 1,
-                avatar: 1
-              }
-            }]
-          }
-        }, {
-          $addFields: {
-            owner: {
-              $first: "$owner"
-            }
-          }
-        }]
-      }
-    }
-  ])
+        pipeline: [
+          {
+            $lookup: {
+              from: "users",
+              localField: "owner",
+              foreignField: "_id",
+              as: "owner",
+              pipeline: [
+                {
+                  $project: {
+                    fullName: 1,
+                    username: 1,
+                    avatar: 1,
+                  },
+                },
+              ],
+            },
+          },
+          {
+            $addFields: {
+              owner: {
+                $first: "$owner",
+              },
+            },
+          },
+        ],
+      },
+    },
+  ]);
 
   return res
     .status(200)
-    .json(new ApiResponse(200,
-      user[0].watchHistory,
-      "Watch history fetched successfully"
-    ))
-})
+    .json(
+      new ApiResponse(
+        200,
+        user[0].watchHistory,
+        "Watch history fetched successfully"
+      )
+    );
+});
 
 export {
   registerUser,

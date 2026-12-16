@@ -12,6 +12,11 @@ const playlistSchema = new Schema(
       required: true,
       trim: true,
     },
+    visibility: {
+      type: String,
+      enum: ["private", "public"],
+      default: "private",
+    },
     videos: [
       {
         type: Schema.Types.ObjectId,
