@@ -27,3 +27,28 @@ export const verifyJWT = asyncHandler(async (req, _res, next) => {
     throw new ApiError(401, error?.message || "Invalid access token");
   }
 });
+
+/**
+ * Populates `req.user` when a valid access token is provided, or sets `req.user = null`
+ * for guests so public endpoints (feed, channel, public videos) remain accessible.
+ */
+export const optionalVerifyJWT = asyncHandler(async (req, _res, next) => {
+  try {
+    const token =
+      req.cookies?.accessToken ||
+      req.header("Authorization")?.replace("Bearer ", "");
+
+    if (!token) {
+      req.user = null;
+      return next();
+    }
+
+    const decodedToken = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
+    const user = await User.findById(decodedToken?._id).select("-password");
+    req.user = user || null;
+  } catch {
+    req.user = null;
+  }
+
+  return next();
+});
