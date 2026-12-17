@@ -56,8 +56,11 @@ export const canAccessVideo = async ({ viewer, video }) => {
   return { allowed: false, reason: "tier_upgrade_required" };
 };
 
-/** Strips `videoFile` playback URLs from locked video payloads. */
-export const sanitizeVideoForResponse = (videoDoc, { allowed }) => {
+/** Strips `videoFile` playback URLs from locked video payloads, or attaches signed playback URL when allowed. */
+export const sanitizeVideoForResponse = (
+  videoDoc,
+  { allowed, signPlaybackUrl }
+) => {
   const plain =
     typeof videoDoc?.toObject === "function"
       ? videoDoc.toObject()
@@ -65,6 +68,14 @@ export const sanitizeVideoForResponse = (videoDoc, { allowed }) => {
 
   if (!allowed) {
     delete plain.videoFile;
+  } else if (
+    typeof signPlaybackUrl === "function" &&
+    plain.videoFile?.publicId
+  ) {
+    plain.videoFile = {
+      ...plain.videoFile,
+      url: signPlaybackUrl(plain.videoFile.publicId, plain.videoFile.url),
+    };
   }
 
   return {

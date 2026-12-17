@@ -15,6 +15,10 @@ import {
   canAccessVideo,
   sanitizeVideoForResponse,
 } from "../services/entitlement.service.js";
+import {
+  createDirectUploadSignature,
+  createSignedVideoUrl,
+} from "../utils/cloudinary.js";
 
 const ALLOWED_SORT_FIELDS = new Set(["createdAt", "views", "duration"]);
 const ALLOWED_VISIBILITIES = new Set([
@@ -273,7 +277,11 @@ const getVideoById = asyncHandler(async (req, res) => {
     new ApiResponse(
       200,
       {
-        video: sanitizeVideoForResponse(video, { allowed: true }),
+        video: sanitizeVideoForResponse(video, {
+          allowed: true,
+          signPlaybackUrl: (publicId, fallbackUrl) =>
+            createSignedVideoUrl(publicId, fallbackUrl, 3600),
+        }),
         watchProgress,
       },
       "Video fetched successfully"
@@ -455,6 +463,40 @@ const recordVideoView = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, updated, "Video view recorded"));
 });
 
+/** Issues a signed direct-to-Cloudinary upload payload for large creator videos. */
+const getDirectUploadSignature = asyncHandler(async (req, res) => {
+  const resourceType = req.body?.resourceType === "image" ? "image" : "video";
+  const folder =
+    resourceType === "image" ? "streamforge/thumbnails" : "streamforge/videos";
+
+  const payload = createDirectUploadSignature({ folder, resourceType });
+  if (!payload) {
+    throw new ApiError(500, "Cloudinary credentials are not configured");
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, payload, "Upload signature generated"));
+});
+
+/** Issues a signed direct-to-Cloudinary upload payload for large creator videos. */
+const getDirectUploadSignature = asyncHandler(async (req, res) => {
+  const resourceType = req.body?.resourceType === "image" ? "image" : "video";
+  const folder =
+    resourceType === "image"
+      ? "streamforge/thumbnails"
+      : "streamforge/videos";
+
+  const payload = createDirectUploadSignature({ folder, resourceType });
+  if (!payload) {
+    throw new ApiError(500, "Cloudinary credentials are not configured");
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, payload, "Upload signature generated"));
+});
+
 export {
   publishVideo,
   getAllVideos,
@@ -463,4 +505,5 @@ export {
   deleteVideo,
   updateWatchProgress,
   recordVideoView,
+  getDirectUploadSignature,
 };

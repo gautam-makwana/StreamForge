@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   deleteVideo,
   getAllVideos,
+  getDirectUploadSignature,
   getVideoById,
   publishVideo,
   recordVideoView,
@@ -29,6 +30,10 @@ router
     ]),
     publishVideo
   );
+
+router
+  .route("/upload-signature")
+  .post(verifyJWT, requireRole("creator", "admin"), getDirectUploadSignature);
 
 router
   .route("/:videoId")

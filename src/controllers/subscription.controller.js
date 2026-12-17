@@ -31,7 +31,6 @@ const toggleSubscription = asyncHandler(async (req, res) => {
     channel: channelId,
   });
 
-
   if (existing && existing.tierLevel >= 1 && existing.status === "active") {
     throw new ApiError(
       400,

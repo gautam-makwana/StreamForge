@@ -28,3 +28,28 @@ test("verifyWebhookSignature validates matching HMAC-SHA256 signatures", () => {
     false
   );
 });
+
+test("verifyWebhookSignature validates exact raw Buffer payloads", () => {
+  const secret = "whsec_raw_secret";
+  const rawBuffer = Buffer.from(
+    '{"provider":"stripe","eventId":"evt_raw","eventType":"invoice.paid"}',
+    "utf8"
+  );
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(rawBuffer)
+    .digest("hex");
+
+  assert.equal(
+    verifyWebhookSignature({ payload: rawBuffer, signature: sig, secret }),
+    true
+  );
+  assert.equal(
+    verifyWebhookSignature({
+      payload: Buffer.from(rawBuffer.toString("utf8") + " "),
+      signature: sig,
+      secret,
+    }),
+    false
+  );
+});
